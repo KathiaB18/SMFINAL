@@ -7,8 +7,14 @@
 </head>
 <body>
   <header>
-    <strong>PH Reportes</strong>
+    <strong><a href="{{ url_for('auth.inicio') }}">PH Reportes</a></strong>
     {% if current_user.is_authenticated %}
+      {% if current_user.rol == 'admin' %}
+        <a href="{{ url_for('admin.reportes') }}">Bandeja</a>
+        <a href="{{ url_for('admin.usuarios') }}">Usuarios</a>
+      {% else %}
+        <a href="{{ url_for('reportes.lista') }}">Mis reportes</a>
+      {% endif %}
       {# T-03 / T-09: cerrar sesión solo por POST con token CSRF. #}
       <form method="post" action="{{ url_for('auth.logout') }}" style="display:inline">
         {{ logout_form.hidden_tag() }}
