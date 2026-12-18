@@ -27,12 +27,14 @@ def create_app(overrides: dict | None = None) -> Flask:
     from .admin import bp as admin_bp
     from .auth import bp as auth_bp
     from .cli import registrar_cli
+    from .errores import registrar_errores
     from .reportes import bp as reportes_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(reportes_bp)
     app.register_blueprint(admin_bp)
     registrar_cli(app)
+    registrar_errores(app)  # 400 (CSRF), 413 y 429 con páginas genéricas
 
     @app.before_request
     def denegar_por_defecto():

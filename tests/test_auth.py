@@ -50,9 +50,9 @@ def test_mensaje_identico_usuario_inexistente_y_contrasena_incorrecta(app, resid
 
 def test_hash_guardado_es_argon2id(app, residente):
     with app.app_context():
-        usuario = db.session.execute(
+        usuario = db.session.scalars(
             db.select(Usuario).filter_by(correo=residente[0])
-        ).scalar_one()
+        ).one()
         assert usuario.password_hash.startswith("$argon2id$")
         assert residente[1] not in usuario.password_hash
 
@@ -65,7 +65,7 @@ def test_bloqueo_tras_10_fallos_aunque_la_contrasena_sea_correcta(app_sin_limite
         assert MENSAJE_ERROR_LOGIN in r.get_data(as_text=True)
 
     with app_sin_limite.app_context():
-        usuario = db.session.execute(db.select(Usuario).filter_by(correo=correo)).scalar_one()
+        usuario = db.session.scalars(db.select(Usuario).filter_by(correo=correo)).one()
         assert usuario.bloqueado_hasta is not None
 
     r = iniciar_sesion(client, correo, contrasena)
@@ -139,9 +139,9 @@ def test_crear_usuario_rechaza_contrasena_corta(app):
         resultado = CliRunner().invoke(comando_crear_usuario, input=entrada)
         assert resultado.exit_code != 0
         assert "al menos 12 caracteres" in resultado.output
-        assert db.session.execute(
+        assert db.session.scalars(
             db.select(Usuario).filter_by(correo="nuevo@example.com")
-        ).scalar_one_or_none() is None
+        ).one_or_none() is None
 
 
 def test_crear_usuario_guarda_hash_argon2id(app):
@@ -153,8 +153,8 @@ def test_crear_usuario_guarda_hash_argon2id(app):
         resultado = CliRunner().invoke(comando_crear_usuario, input=entrada)
         assert resultado.exit_code == 0, resultado.output
         assert clave not in resultado.output  # la contraseña no se muestra
-        usuario = db.session.execute(
+        usuario = db.session.scalars(
             db.select(Usuario).filter_by(correo="admin2@example.com")
-        ).scalar_one()
+        ).one()
         assert usuario.rol == "admin"
         assert usuario.password_hash.startswith("$argon2id$")

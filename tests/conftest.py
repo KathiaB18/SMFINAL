@@ -90,7 +90,7 @@ def admin(app):
 
 def id_de_usuario(app, correo) -> int:
     with app.app_context():
-        return db.session.execute(db.select(Usuario.id).filter_by(correo=correo)).scalar_one()
+        return db.session.scalars(db.select(Usuario.id).filter_by(correo=correo)).one()
 
 
 def crear_reporte(app, correo, titulo="Fuga en el baño", categoria="plomeria", estado="abierto"):

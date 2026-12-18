@@ -1,8 +1,11 @@
 """Comando "flask crear-usuario": única forma de crear cuentas (no hay autorregistro)."""
+import re
+
 import click
 from flask import Flask
 
 from .extensions import db
+from .formularios import PATRON_CORREO
 from .models import ROLES, Usuario
 from .seguridad import ContrasenaInvalida, LONGITUD_MINIMA, hash_password
 
@@ -15,11 +18,11 @@ def crear_usuario():
     de línea de comandos ni se lee de archivos del repositorio.
     """
     correo = click.prompt("Correo").strip().lower()
-    if "@" not in correo or len(correo) > 254:
+    if len(correo) > 254 or not re.fullmatch(PATRON_CORREO, correo):  # T-07: mismo formato que la web
         raise click.ClickException("Correo no válido.")
-    existe = db.session.execute(
-        db.select(Usuario).filter_by(correo=correo)
-    ).scalar_one_or_none()
+    existe = db.session.scalar(
+        db.select(Usuario).filter_by(correo=correo)  # T-07: ORM con parámetro ligado
+    )
     if existe is not None:
         raise click.ClickException("Ya existe un usuario con ese correo.")
 

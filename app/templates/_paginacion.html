@@ -15,6 +15,10 @@
 
 {% macro filtros_form(endpoint, filtros, estados, categorias) %}
   <form method="get" action="{{ url_for(endpoint) }}">
+    {# T-07: el servidor recorta q a 100 caracteres y escapa los comodines; maxlength solo orienta. #}
+    <label>Buscar en el título
+      <input type="search" name="q" maxlength="100" value="{{ filtros.get('q', '') }}">
+    </label>
     <label>Estado
       <select name="estado">
         <option value="">Todos</option>

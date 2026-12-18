@@ -3,7 +3,7 @@ from flask import Blueprint, flash, redirect, render_template, url_for
 from flask_login import current_user, login_required
 
 from .decorators import rol_requerido, verificar_rol
-from .extensions import db
+from .extensions import clave_usuario, db, limiter
 from .filtros import filtros_validos, paginar_reportes
 from .formularios import ETIQUETAS_CATEGORIA, ETIQUETAS_ESTADO, ComentarioForm, ReporteForm
 from .models import Comentario, Reporte
@@ -49,6 +49,9 @@ def lista():
 
 
 @bp.route("/nuevo", methods=["GET", "POST"])
+# T-21 (DoS): máximo 10 reportes por hora por residente (clave = usuario, no IP). Cuenta cada
+# POST, válido o no: un formulario inválido también consume CPU y no debe ser gratis.
+@limiter.limit("10 per hour", key_func=clave_usuario, methods=["POST"])
 @login_required
 @rol_requerido("residente")
 def nuevo():
@@ -79,6 +82,10 @@ def detalle(reporte_id: int):
 
 
 @bp.route("/<int:reporte_id>/comentarios", methods=["POST"])
+# T-21 (DoS): 5 comentarios por minuto y 30 por hora por residente. Una persona que conversa
+# con la administración no escribe más de un mensaje cada 12 s; 5/min deja margen para
+# correcciones rápidas y frena un script. 30/hora es el valor del modelo de amenazas (T-21).
+@limiter.limit("5 per minute;30 per hour", key_func=clave_usuario, methods=["POST"])
 @login_required
 @rol_requerido("residente")
 def comentar(reporte_id: int):

@@ -3,8 +3,8 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from .decorators import rol_requerido, verificar_rol
-from .extensions import db
-from .filtros import POR_PAGINA, filtros_validos, paginar_reportes
+from .extensions import clave_usuario, db, limiter
+from .filtros import POR_PAGINA, filtros_validos, pagina_valida, paginar_reportes
 from .formularios import (
     ETIQUETAS_CATEGORIA,
     ETIQUETAS_ESTADO,
@@ -97,6 +97,10 @@ def cambiar_estado(reporte_id: int):
 
 
 @bp.route("/reportes/<int:reporte_id>/comentarios", methods=["POST"])
+# T-21 (DoS): 10 comentarios por minuto por administrador. Más alto que el del residente porque
+# el admin atiende muchos reportes seguidos; sin tope por hora para no frenar su trabajo, pero
+# sí corta un script con su sesión (como mucho 600 filas por hora en vez de miles por minuto).
+@limiter.limit("10 per minute", key_func=clave_usuario, methods=["POST"])
 @login_required
 @rol_requerido("admin")
 def comentar(reporte_id: int):
@@ -143,9 +147,9 @@ def usuarios():
 
 def _crear_usuario(form: UsuarioForm) -> bool:
     correo = form.correo.data.lower()
-    existe = db.session.execute(
+    existe = db.session.scalar(
         db.select(Usuario).filter_by(correo=correo)  # T-07: ORM con parámetro ligado
-    ).scalar_one_or_none()
+    )
     if existe is not None:
         form.correo.errors.append("Ya existe un usuario con ese correo.")
         return False
@@ -184,11 +188,11 @@ def desactivar_usuario(usuario_id: int):
 
     # T-23: nunca dejar el sistema sin administradores activos.
     if usuario.rol == "admin" and usuario.activo:
-        otros_admins = db.session.execute(
+        otros_admins = db.session.scalar(
             db.select(db.func.count(Usuario.id)).where(
                 Usuario.rol == "admin", Usuario.activo.is_(True), Usuario.id != usuario.id
             )
-        ).scalar_one()
+        )
         if otros_admins == 0:
             flash("No se puede dejar el sistema sin administradores activos.", "error")
             return _render_usuarios(UsuarioForm(formdata=None)), 400
@@ -202,10 +206,9 @@ def desactivar_usuario(usuario_id: int):
 
 
 def _render_usuarios(form: UsuarioForm):
-    pagina = request.args.get("page", 1, type=int)
     lista = db.paginate(
         db.select(Usuario).order_by(Usuario.id),
-        page=max(pagina, 1),
+        page=pagina_valida(),  # T-22: ?page= entero de 1 a 1000
         per_page=POR_PAGINA,
         max_per_page=POR_PAGINA,
         error_out=False,

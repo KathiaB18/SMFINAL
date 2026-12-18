@@ -5,9 +5,10 @@ from flask import Blueprint, flash, redirect, render_template, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 from flask_wtf import FlaskForm
 from wtforms import EmailField, PasswordField, SubmitField
-from wtforms.validators import DataRequired, Length
+from wtforms.validators import DataRequired, Length, Regexp
 
 from .extensions import db, limiter, login_manager
+from .formularios import PATRON_CORREO, recortar
 from .models import Usuario, ahora_utc
 from .seguridad import HASH_FICTICIO, hash_password, necesita_rehash, verificar_password
 
@@ -24,7 +25,12 @@ DURACION_BLOQUEO = timedelta(minutes=15)
 
 class LoginForm(FlaskForm):
     # Flask-WTF añade y valida el token CSRF del formulario (T-09).
-    correo = EmailField("Correo", validators=[DataRequired(), Length(max=254)])
+    # T-07: correo recortado, máximo 254 y con formato válido antes de llegar a la consulta.
+    correo = EmailField(
+        "Correo",
+        filters=[recortar],
+        validators=[DataRequired(), Length(max=254), Regexp(PATRON_CORREO)],
+    )
     contrasena = PasswordField("Contraseña", validators=[DataRequired(), Length(max=128)])
     enviar = SubmitField("Iniciar sesión")
 
@@ -45,7 +51,9 @@ def cargar_usuario(user_id: str):
 @bp.app_context_processor
 def formulario_logout():
     # Disponible en todas las plantillas para el botón de cerrar sesión (POST + CSRF).
-    return {"logout_form": LogoutForm()}
+    # formdata=None: solo se dibuja el botón; no se lee el cuerpo de la petición actual
+    # (si no, una petición de más de 64 KB volvería a lanzar 413 dentro de la página de error).
+    return {"logout_form": LogoutForm(formdata=None)}
 
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -58,10 +66,10 @@ def login():
 
     form = LoginForm()
     if form.validate_on_submit():
-        correo = form.correo.data.strip().lower()
-        usuario = db.session.execute(
+        correo = form.correo.data.lower()
+        usuario = db.session.scalar(
             db.select(Usuario).filter_by(correo=correo)  # T-07: ORM con parámetro ligado
-        ).scalar_one_or_none()
+        )
 
         if usuario is None:
             # T-17 / H-07: se verifica contra un hash ficticio para igualar el tiempo de respuesta.
@@ -104,6 +112,10 @@ def login():
         # Redirección fija al inicio: no se usa el parámetro "next" (evita redirecciones abiertas).
         return redirect(url_for("auth.inicio"))
 
+    if form.is_submitted():
+        # T-17 / H-07: un formulario inválido (correo sin formato, campo vacío o demasiado
+        # largo) recibe el mismo mensaje genérico; no se detalla qué campo falló.
+        flash(MENSAJE_ERROR_LOGIN, "error")
     return render_template("login.html", form=form)
 
 
