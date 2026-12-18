@@ -4,11 +4,12 @@ import secrets
 import pytest
 from click.testing import CliRunner
 
-from app import create_app
+from app import auth, create_app
 from app.auth import MENSAJE_ERROR_LOGIN
 from app.cli import crear_usuario as comando_crear_usuario
 from app.extensions import db
 from app.models import Usuario
+from app.seguridad import HASH_FICTICIO
 
 from .conftest import crear_usuario, iniciar_sesion, token_csrf
 
@@ -158,3 +159,45 @@ def test_crear_usuario_guarda_hash_argon2id(app):
         ).one()
         assert usuario.rol == "admin"
         assert usuario.password_hash.startswith("$argon2id$")
+
+
+def test_login_descarta_la_sesion_previa_fijacion(app, residente):
+    # T-03: un valor sembrado en la sesión ANTES del login (como haría un atacante que
+    # prepara la sesión de la víctima) no debe sobrevivir al inicio de sesión.
+    client = app.test_client()
+    with client.session_transaction() as sesion:
+        sesion["marcador"] = "valor-del-atacante"
+    cookie_antes = client.get_cookie("session").value
+
+    respuesta = iniciar_sesion(client, *residente)
+    assert respuesta.status_code == 302
+
+    with client.session_transaction() as sesion:
+        assert "marcador" not in sesion
+        assert "_user_id" in sesion  # la sesión nueva sí es la del usuario autenticado
+    assert client.get_cookie("session").value != cookie_antes
+
+
+def test_correo_inexistente_verifica_contra_hash_ficticio(app, residente, monkeypatch):
+    # T-17 / H-07 (CWE-204): sin medir tiempos, se comprueba que con un correo inexistente
+    # se ejecuta igual la verificación Argon2 (contra HASH_FICTICIO), que es lo que iguala
+    # el costo de la respuesta con el de un correo existente.
+    llamadas = []
+    verificar_original = auth.verificar_password
+
+    def verificar_espia(hash_guardado, contrasena):
+        llamadas.append(hash_guardado)
+        return verificar_original(hash_guardado, contrasena)
+
+    monkeypatch.setattr(auth, "verificar_password", verificar_espia)
+
+    r = iniciar_sesion(app.test_client(), "nadie@example.com", "contrasena-equivocada")
+    assert MENSAJE_ERROR_LOGIN in r.get_data(as_text=True)
+    assert llamadas == [HASH_FICTICIO]
+
+    # Contraste: con un correo existente se verifica contra el hash real del usuario.
+    llamadas.clear()
+    iniciar_sesion(app.test_client(), residente[0], "contrasena-equivocada")
+    assert len(llamadas) == 1
+    assert llamadas[0] != HASH_FICTICIO
+    assert llamadas[0].startswith("$argon2id$")
