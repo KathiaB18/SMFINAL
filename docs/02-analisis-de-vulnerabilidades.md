@@ -84,8 +84,8 @@ El orden de corrección de la sección 4 es el orden de trabajo del check 3.
 ### A06 Insecure Design
 
 - **¿Aplica?** **Sí.** Es transversal: un fallo de lógica de negocio no se corrige con una librería. Las reglas de PH Reportes (los reportes no se borran, solo el admin cambia estados, no se reabre un reporte cerrado, el admin no puede desactivarse a sí mismo, no hay autorregistro) deben estar en el servidor.
-- **Cómo podría explotarse:** un residente envía `POST /reportes` con un campo extra `usuario_id=2` y crea un reporte falso a nombre de su vecino (asignación masiva); o un admin cambia un reporte `cerrado` a `abierto` y se pierde la trazabilidad; o se piden 1000 reportes por minuto porque no hay límite por usuario (T-21).
-- **Control que lo previene:** tabla de permisos del check 1 (sección 1.2) implementada en el servidor; `usuario_id` y `autor_id` tomados de `current_user.id`; formularios Flask-WTF que no declaran `usuario_id` ni `rol`; transiciones de estado en lista blanca; límites por usuario; pruebas de abuso (misuse cases) con cuentas ficticias. **Check 3.** El propio modelo de amenazas (check 1) y este análisis son el control de diseño.
+- **Cómo podría explotarse:** un residente envía `POST /reportes/nuevo` con un campo extra `usuario_id=2` y crea un reporte falso a nombre de su vecino (asignación masiva); o un admin cambia un reporte `cerrado` a `abierto` y se pierde la trazabilidad; o se piden 1000 reportes por minuto porque no hay límite por usuario (T-21).
+- **Control que lo previene:** tabla de permisos del check 1 (sección 1.2) implementada en el servidor; `reporte.usuario_id` y `comentario.usuario_id` tomados de `current_user.id`; formularios Flask-WTF que no declaran `usuario_id` ni `rol`; transiciones de estado en lista blanca; límites por usuario; pruebas de abuso (misuse cases) con cuentas ficticias. **Check 3.** El propio modelo de amenazas (check 1) y este análisis son el control de diseño.
 - **Amenazas STRIDE:** T-05, T-06, T-21, T-23, T-25. **Hallazgos:** H-01, H-02 (ambos son, en el fondo, reglas de diseño que faltan en el servidor).
 
 ### A07 Authentication Failures
@@ -116,7 +116,7 @@ El orden de corrección de la sección 4 es el orden de trabajo del check 3.
 
 - **¿Aplica?** **Sí.** Toda ruta puede fallar (base de datos dormida en el plan gratuito, entrada inesperada, error del limitador), y la forma en que la app falla decide si se filtra información o si un control se salta.
 - **Cómo podría explotarse:**
-  - `GET /reportes?pagina=abc` lanza una excepción no manejada; con `DEBUG` encendido, la respuesta 500 muestra el *traceback* con la consulta SQL, los nombres de tablas y la ruta del código (CWE-209, mapeado en A10, H-08).
+  - `GET /reportes?page=abc` lanza una excepción no manejada; con `DEBUG` encendido, la respuesta 500 muestra el *traceback* con la consulta SQL, los nombres de tablas y la ruta del código (CWE-209, mapeado en A10, H-08).
   - Falla abierta (CWE-636 *Not Failing Securely ('Failing Open')*): el código del bloqueo de cuentas está dentro de un `try/except: pass`; cuando la base tarda en despertar, la excepción se traga y el login sigue sin contar los fallos. O Flask-Limiter se configura para ignorar los errores de su almacenamiento y deja de limitar. Amenaza nueva T-27 (sección 5).
 - **Control que lo previene:** manejadores `@app.errorhandler(404)` y `(500)` con plantilla genérica y registro del error en el log (sin datos sensibles); `DEBUG` apagado; validar tipos de parámetros (`request.args.get("pagina", 1, type=int)`); en controles de seguridad, ante una excepción se **niega** el acceso (fallo cerrado), nunca se continúa. **Check 3**; verificación de `DEBUG` en Render (**check 6**).
 - **Amenazas STRIDE:** T-17, T-19. **Hallazgos:** H-08.
@@ -187,7 +187,7 @@ El orden de corrección de la sección 4 es el orden de trabajo del check 3.
 
 **Impacto en activos:** A-03 Reportes y comentarios (C, I) y A-02 Datos personales de residentes (C): nombre + apartamento + ausencias anunciadas = riesgo físico.
 
-**Mitigación:** para residentes, toda consulta filtra por dueño: `Reporte.query.filter_by(id=id, usuario_id=current_user.id).first_or_404()` → **404** (no 403, para no confirmar que el reporte existe); igual en `/reportes/<id>/comentarios`. Prueba automatizada: residente A pide el reporte de B → 404. **Check 3.**
+**Mitigación:** para residentes, toda consulta filtra por dueño en la misma consulta: `obtener_reporte_propio(id)` hace `db.first_or_404(db.select(Reporte).filter_by(id=id, usuario_id=current_user.id))` → **404** (no 403, para no confirmar que el reporte existe); igual en `/reportes/<id>/comentarios`. Prueba automatizada: residente A pide el reporte de B → 404. **Check 3.**
 
 #### H-02 — Residente en rutas `/admin/*` (CWE-862)
 
@@ -357,7 +357,7 @@ El orden de corrección de la sección 4 es el orden de trabajo del check 3.
 #### H-08 — Errores con detalles internos (CWE-209)
 
 **Escenario de explotación**
-1. El atacante (sin cuenta) o un residente envía `GET /reportes?pagina=abc` o un formulario con un campo inesperado.
+1. El atacante (sin cuenta) o un residente envía `GET /reportes?page=abc` o un formulario con un campo inesperado.
 2. La excepción no se maneja; como la imagen se construyó con `FLASK_DEBUG=1` o con el servidor de desarrollo, la respuesta 500 muestra el *traceback*: ruta `/app/ph_reportes/views.py`, versión de Flask y SQLAlchemy, y la consulta SQL con los nombres de tablas y columnas.
 3. Con esa información, el atacante busca CVE de esas versiones y afina ataques de inyección contra las columnas reales.
 

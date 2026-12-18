@@ -53,6 +53,17 @@ y cabeceras que la app lea.
 - Si alguna ruta usa ?next= tras el login, solo permite rutas internas (que empiecen con /
   y no con //). Si no existe, no la agregues.
 
+### 8. Búsqueda de texto ?q= (T-07, A05)
+- GET /reportes?q= (solo dentro de los reportes del residente) y GET /admin/reportes?q=.
+- Busca en el título con ilike, SIEMPRE parametrizado por el ORM, sumado al filtro por dueño
+  en la ruta del residente.
+- q recortado (strip), máximo 100 caracteres; si es más largo se rechaza o se recorta.
+- Escapa los comodines % y _ del texto del usuario (escape en ilike) para que no se usen
+  como patrones.
+- Pruebas: q=' OR 1=1 -- no devuelve reportes de otros ni causa error 500; q="%" no
+  devuelve todo; q de 101 caracteres se maneja sin error; la búsqueda del residente nunca
+  incluye reportes ajenos.
+
 ## Pruebas (tests/test_entradas.py)
 - POST sin token CSRF a crear reporte, cambiar estado y crear usuario → 400.
 - Categoría o estado fuera de la lista → rechazado sin guardar nada.

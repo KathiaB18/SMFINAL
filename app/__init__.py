@@ -1,8 +1,12 @@
 """Fábrica de la aplicación PH Reportes."""
-from flask import Flask
+from flask import Flask, request
+from flask_login import current_user
 
 from .config import cargar_configuracion
 from .extensions import csrf, db, limiter, login_manager
+
+# Únicos endpoints accesibles sin sesión (añadir "health" cuando exista /health).
+ENDPOINTS_PUBLICOS = frozenset({"auth.login", "static"})
 
 
 def create_app(overrides: dict | None = None) -> Flask:
@@ -20,11 +24,23 @@ def create_app(overrides: dict | None = None) -> Flask:
     limiter.init_app(app)
 
     from . import models  # noqa: F401  (registra los modelos antes de crear las tablas)
+    from .admin import bp as admin_bp
     from .auth import bp as auth_bp
     from .cli import registrar_cli
+    from .reportes import bp as reportes_bp
 
     app.register_blueprint(auth_bp)
+    app.register_blueprint(reportes_bp)
+    app.register_blueprint(admin_bp)
     registrar_cli(app)
+
+    @app.before_request
+    def denegar_por_defecto():
+        # T-05 / H-02: denegar por defecto. Toda ruta exige sesión salvo la lista explícita
+        # de públicas; una ruta nueva queda protegida aunque se olvide @login_required.
+        if request.endpoint in ENDPOINTS_PUBLICOS or current_user.is_authenticated:
+            return None
+        return login_manager.unauthorized()  # redirige a /login
 
     with app.app_context():
         # Crea las tablas si no existen (sin migraciones en esta etapa del proyecto).
