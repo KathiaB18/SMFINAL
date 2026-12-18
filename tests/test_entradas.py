@@ -253,9 +253,9 @@ def test_sexto_comentario_en_un_minuto_429(app, residente):
     assert _contar(app, Comentario) == 5
 
 
-def test_cuerpo_mayor_a_64_kb_413(app, residente):
+def test_cuerpo_mayor_a_16_kb_413(app, residente):
     client = cliente_con_sesion(app, residente)
-    datos = {**DATOS_REPORTE, "descripcion": "x" * (65 * 1024), "csrf_token": csrf_actual(client)}
+    datos = {**DATOS_REPORTE, "descripcion": "x" * (17 * 1024), "csrf_token": csrf_actual(client)}
     respuesta = client.post("/reportes/nuevo", data=datos)
     assert respuesta.status_code == 413
     _es_pagina_generica(respuesta, "Solicitud demasiado grande")

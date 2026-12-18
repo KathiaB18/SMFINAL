@@ -1,11 +1,12 @@
 """Blueprint de reportes del residente: crear, listar los suyos, ver detalle y comentar."""
-from flask import Blueprint, flash, redirect, render_template, url_for
+from flask import Blueprint, abort, flash, redirect, render_template, url_for
 from flask_login import current_user, login_required
 
 from .decorators import rol_requerido, verificar_rol
 from .extensions import clave_usuario, db, limiter
 from .filtros import filtros_validos, paginar_reportes
 from .formularios import ETIQUETAS_CATEGORIA, ETIQUETAS_ESTADO, ComentarioForm, ReporteForm
+from .logging_seguridad import registrar
 from .models import Comentario, Reporte
 
 bp = Blueprint("reportes", __name__, url_prefix="/reportes")
@@ -25,9 +26,15 @@ def obtener_reporte_propio(reporte_id: int) -> Reporte:
     Se responde 404 (no 403) tanto si no existe como si es ajeno, para no revelar
     que el reporte de otro residente existe.
     """
-    return db.first_or_404(
+    reporte = db.session.scalar(
         db.select(Reporte).filter_by(id=reporte_id, usuario_id=current_user.id)
     )
+    if reporte is None:
+        # H-10: posible intento de IDOR. Se registra el id pedido y el usuario; la respuesta
+        # sigue siendo el mismo 404 genérico (no se consulta si el reporte existe para otro).
+        registrar("recurso_no_encontrado_ajeno", "denegado", reporte_id=reporte_id)
+        abort(404)
+    return reporte
 
 
 @bp.route("", methods=["GET"])
@@ -68,6 +75,7 @@ def nuevo():
         )
         db.session.add(reporte)
         db.session.commit()
+        registrar("reporte_creado", "exito", reporte_id=reporte.id)  # T-14 (sin el contenido)
         flash("Reporte creado.", "info")
         return redirect(url_for("reportes.detalle", reporte_id=reporte.id))
     return render_template("reportes/nuevo.html", form=form)
@@ -97,6 +105,7 @@ def comentar(reporte_id: int):
     # T-14 / T-06: autor desde current_user, nunca desde el formulario.
     db.session.add(Comentario(reporte_id=reporte.id, usuario_id=current_user.id, texto=form.texto.data))
     db.session.commit()
+    registrar("comentario_creado", "exito", reporte_id=reporte.id)  # T-14 (sin el texto)
     flash("Comentario agregado.", "info")
     return redirect(url_for("reportes.detalle", reporte_id=reporte.id))
 

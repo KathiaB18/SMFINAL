@@ -9,6 +9,7 @@ from wtforms.validators import DataRequired, Length, Regexp
 
 from .extensions import db, limiter, login_manager
 from .formularios import PATRON_CORREO, recortar
+from .logging_seguridad import enmascarar_correo, registrar
 from .models import Usuario, ahora_utc
 from .seguridad import HASH_FICTICIO, hash_password, necesita_rehash, verificar_password
 
@@ -74,6 +75,9 @@ def login():
         if usuario is None:
             # T-17 / H-07: se verifica contra un hash ficticio para igualar el tiempo de respuesta.
             verificar_password(HASH_FICTICIO, form.contrasena.data)
+            # H-10: correo inexistente → se registra ENMASCARADO (r***@example.com), nunca completo.
+            registrar("login_fallido", "denegado", motivo="usuario_inexistente",
+                      correo=enmascarar_correo(correo))
             flash(MENSAJE_ERROR_LOGIN, "error")
             return render_template("login.html", form=form), 200
 
@@ -83,6 +87,8 @@ def login():
         if usuario.esta_bloqueado() or not usuario.activo:
             # T-01 / T-23 / T-25: cuenta bloqueada o inactiva → mismo mensaje genérico,
             # aunque la contraseña sea correcta.
+            motivo = "cuenta_inactiva" if not usuario.activo else "cuenta_bloqueada"
+            registrar("login_fallido", "denegado", usuario_id=usuario.id, motivo=motivo)
             flash(MENSAJE_ERROR_LOGIN, "error")
             return render_template("login.html", form=form), 200
 
@@ -90,10 +96,15 @@ def login():
             # T-01 / T-23 / H-03: contador de fallos en la BD; al llegar a 10, bloqueo de 15 min.
             # Sin try/except: si la BD falla, la petición falla (T-27, fallo cerrado).
             usuario.intentos_fallidos += 1
-            if usuario.intentos_fallidos >= MAX_FALLOS:
+            bloqueada_ahora = usuario.intentos_fallidos >= MAX_FALLOS
+            if bloqueada_ahora:
                 usuario.bloqueado_hasta = ahora_utc() + DURACION_BLOQUEO
                 usuario.intentos_fallidos = 0
             db.session.commit()
+            # H-10: nunca se registra la contraseña enviada; solo el id de la cuenta objetivo.
+            registrar("login_fallido", "denegado", usuario_id=usuario.id, motivo="contrasena_incorrecta")
+            if bloqueada_ahora:
+                registrar("cuenta_bloqueada", "bloqueada", usuario_id=usuario.id)
             flash(MENSAJE_ERROR_LOGIN, "error")
             return render_template("login.html", form=form), 200
 
@@ -109,12 +120,15 @@ def login():
         session.clear()
         login_user(usuario, remember=False)  # T-03: sin "recordarme".
         session.permanent = True  # T-02: aplica PERMANENT_SESSION_LIFETIME (30 min).
+        registrar("login_exitoso", "exito", usuario_id=usuario.id)
         # Redirección fija al inicio: no se usa el parámetro "next" (evita redirecciones abiertas).
         return redirect(url_for("auth.inicio"))
 
     if form.is_submitted():
         # T-17 / H-07: un formulario inválido (correo sin formato, campo vacío o demasiado
         # largo) recibe el mismo mensaje genérico; no se detalla qué campo falló.
+        registrar("login_fallido", "denegado", motivo="formulario_invalido",
+                  correo=enmascarar_correo(form.correo.data or ""))
         flash(MENSAJE_ERROR_LOGIN, "error")
     return render_template("login.html", form=form)
 
@@ -127,8 +141,10 @@ def logout():
     if not form.validate_on_submit():
         # CSRFProtect ya rechaza con 400 un POST sin token; esto cubre cualquier otro caso.
         return redirect(url_for("auth.inicio"))
+    usuario_id = current_user.id  # se guarda antes de cerrar la sesión
     logout_user()
     session.clear()  # T-03: no queda nada de la sesión anterior.
+    registrar("logout", "exito", usuario_id=usuario_id)
     flash("Sesión cerrada.", "info")
     return redirect(url_for("auth.login"))
 
