@@ -1,11 +1,14 @@
-"""Comando "flask crear-usuario": única forma de crear cuentas (no hay autorregistro)."""
+"""Comandos de CLI: "flask crear-usuario" (única forma de crear cuentas sueltas; no hay
+autorregistro) y "flask sembrar" (datos semilla ficticios para una base vacía, T-23)."""
 import re
+import secrets
 
 import click
 from flask import Flask
 
 from .extensions import db
 from .formularios import PATRON_CORREO
+from .logging_seguridad import registrar
 from .models import ROLES, Usuario
 from .seguridad import ContrasenaInvalida, LONGITUD_MINIMA, hash_password
 
@@ -52,8 +55,50 @@ def crear_usuario():
     )
     db.session.add(usuario)
     db.session.commit()
+    registrar("usuario_creado", "exito", objetivo_id=usuario.id, rol=usuario.rol)  # H-10
     click.echo(f"Usuario creado con id {usuario.id} y rol {usuario.rol}.")
+
+
+# T-23: al menos DOS administradores, para que el bloqueo temporal de uno (10 fallos) no deje
+# el sistema sin quien lo administre. Solo datos ficticios (@example.com).
+USUARIOS_SEMILLA = (
+    ("admin1@example.com", "Administración Uno", "ADM-1", "admin"),
+    ("admin2@example.com", "Administración Dos", "ADM-2", "admin"),
+    ("residente1@example.com", "Residente Uno", "1A", "residente"),
+    ("residente2@example.com", "Residente Dos", "2B", "residente"),
+)
+
+
+@click.command("sembrar")
+def sembrar():
+    """Crea los usuarios semilla ficticios si la base de datos no tiene ningún usuario.
+
+    Las contraseñas son aleatorias (secrets), se muestran UNA sola vez en esta terminal y
+    nunca se escriben en archivos ni en el repositorio. Cámbialas o guárdalas en un gestor.
+    """
+    if db.session.scalar(db.select(db.func.count(Usuario.id))):
+        raise click.ClickException("La base de datos ya tiene usuarios; no se siembra nada.")
+
+    credenciales = []
+    for correo, nombre, apartamento, rol in USUARIOS_SEMILLA:
+        contrasena = secrets.token_urlsafe(18)  # 24 caracteres, cumple el mínimo de 12
+        usuario = Usuario(
+            correo=correo,
+            nombre=nombre,
+            apartamento=apartamento,
+            rol=rol,
+            password_hash=hash_password(contrasena),
+        )
+        db.session.add(usuario)
+        credenciales.append((usuario, contrasena))
+    db.session.commit()
+
+    click.echo("Usuarios semilla creados. Las contraseñas no se volverán a mostrar:")
+    for usuario, contrasena in credenciales:
+        registrar("usuario_creado", "exito", objetivo_id=usuario.id, rol=usuario.rol)
+        click.echo(f"  {usuario.rol:<10} {usuario.correo:<26} {contrasena}")
 
 
 def registrar_cli(app: Flask) -> None:
     app.cli.add_command(crear_usuario)
+    app.cli.add_command(sembrar)

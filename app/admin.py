@@ -14,6 +14,7 @@ from .formularios import (
     UsuarioForm,
 )
 from .models import Comentario, HistorialEstado, Reporte, Usuario, transicion_valida
+from .logging_seguridad import registrar
 from .seguridad import ContrasenaInvalida, hash_password
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -63,6 +64,7 @@ def cambiar_estado(reporte_id: int):
         return _render_detalle(reporte, form_estado=form), 400
 
     nuevo = form.estado.data
+    anterior = reporte.estado
     # T-05: solo abierto → en_proceso → cerrado; cerrado es final.
     if not transicion_valida(reporte.estado, nuevo):
         flash("Cambio de estado no permitido.", "error")
@@ -92,6 +94,9 @@ def cambiar_estado(reporte_id: int):
         # el cambio de estado. Se revierte todo y el error se propaga (nunca except: pass).
         db.session.rollback()
         raise
+    # H-10 / T-13: además del historial en BD, queda el evento en el log del servicio.
+    registrar("cambio_estado", "exito", reporte_id=reporte.id,
+              estado_anterior=anterior, estado_nuevo=nuevo)
     flash("Estado actualizado.", "info")
     return redirect(url_for("admin.detalle", reporte_id=reporte.id))
 
@@ -111,6 +116,7 @@ def comentar(reporte_id: int):
     # T-14 / T-06: autor desde current_user, nunca desde el formulario.
     db.session.add(Comentario(reporte_id=reporte.id, usuario_id=current_user.id, texto=form.texto.data))
     db.session.commit()
+    registrar("comentario_creado", "exito", reporte_id=reporte.id)  # T-14 (sin el texto)
     flash("Comentario agregado.", "info")
     return redirect(url_for("admin.detalle", reporte_id=reporte.id))
 
@@ -168,6 +174,8 @@ def _crear_usuario(form: UsuarioForm) -> bool:
     )
     db.session.add(usuario)
     db.session.commit()
+    # H-10 / T-15: quién creó a quién (ids, nunca correo, teléfono ni contraseña).
+    registrar("usuario_creado", "exito", objetivo_id=usuario.id, rol=usuario.rol)
     flash(f"Usuario {usuario.correo} creado.", "info")
     return True
 
@@ -201,6 +209,7 @@ def desactivar_usuario(usuario_id: int):
     # tenga abierta deja de ser válida en su siguiente petición, y el login lo rechaza.
     usuario.activo = False
     db.session.commit()
+    registrar("usuario_desactivado", "exito", objetivo_id=usuario.id)  # H-10 / T-15
     flash(f"Usuario {usuario.correo} desactivado.", "info")
     return redirect(url_for("admin.usuarios"))
 

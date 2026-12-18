@@ -18,6 +18,12 @@ def create_app(overrides: dict | None = None) -> Flask:
     if overrides:
         app.config.update(overrides)  # solo lo usan las pruebas
 
+    # T-29 / H-08: el modo depuración solo se acepta en local (http, SESSION_COOKIE_SECURE=false).
+    # Con la configuración de producción (cookie Secure) la app se niega a arrancar si DEBUG está
+    # activo (FLASK_DEBUG=1 o "flask run --debug"), para que el depurador de Werkzeug nunca se exponga.
+    if app.config["DEBUG"] and app.config["SESSION_COOKIE_SECURE"]:
+        raise RuntimeError("DEBUG activo fuera del entorno local: la app no arranca.")
+
     db.init_app(app)
     login_manager.init_app(app)
     csrf.init_app(app)  # T-09 / H-04: CSRF global
@@ -34,7 +40,7 @@ def create_app(overrides: dict | None = None) -> Flask:
     app.register_blueprint(reportes_bp)
     app.register_blueprint(admin_bp)
     registrar_cli(app)
-    registrar_errores(app)  # 400 (CSRF), 413 y 429 con páginas genéricas
+    registrar_errores(app)  # H-08: 400, 403, 404, 405, 413, 429 y 500 con páginas genéricas
 
     @app.before_request
     def denegar_por_defecto():
@@ -43,6 +49,20 @@ def create_app(overrides: dict | None = None) -> Flask:
         if request.endpoint in ENDPOINTS_PUBLICOS or current_user.is_authenticated:
             return None
         return login_manager.unauthorized()  # redirige a /login
+
+    @app.after_request
+    def cabeceras_de_seguridad(respuesta):
+        # T-08 / H-05: CSP restrictiva. Las plantillas no tienen scripts ni estilos en línea,
+        # así que solo se permite lo propio ('self'); un <script> inyectado no se ejecuta.
+        respuesta.headers["Content-Security-Policy"] = (
+            "default-src 'self'; object-src 'none'; base-uri 'self'; "
+            "form-action 'self'; frame-ancestors 'none'"
+        )
+        # T-02: HSTS. El navegador solo la aplica cuando llega por HTTPS (Render).
+        respuesta.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        respuesta.headers["X-Content-Type-Options"] = "nosniff"
+        respuesta.headers["Referrer-Policy"] = "same-origin"
+        return respuesta
 
     with app.app_context():
         # Crea las tablas si no existen (sin migraciones en esta etapa del proyecto).

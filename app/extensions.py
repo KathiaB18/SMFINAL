@@ -1,4 +1,5 @@
 """Extensiones de Flask, creadas sin app y enlazadas en create_app()."""
+from flask import request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_login import LoginManager, current_user
@@ -23,7 +24,16 @@ csrf = CSRFProtect()
 # y no 5 × número de workers. Si se escala a varios workers, usar Redis como almacenamiento.
 # Pendiente para el check 6: detrás del proxy de Render, get_remote_address verá la IP del
 # proxy; hará falta ProxyFix (x_for=1) para limitar por la IP real del cliente.
-limiter = Limiter(get_remote_address, storage_uri="memory://")
+# T-21 / T-22: además, límite global de 200 peticiones por hora por IP en todas las rutas.
+# Ojo (check 6): sin ProxyFix, detrás del proxy de Render todos los clientes compartirían
+# la IP del proxy y este límite sería global para toda la app.
+limiter = Limiter(get_remote_address, storage_uri="memory://", default_limits=["200 per hour"])
+
+
+@limiter.request_filter
+def es_archivo_estatico() -> bool:
+    # La hoja de estilos se pide en cada página; no debe consumir el límite global.
+    return request.endpoint == "static"
 
 
 def clave_usuario() -> str:
