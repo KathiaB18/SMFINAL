@@ -9,3 +9,5 @@ instance/
 *.db
 .vscode/
 node_modules/
+docs/enunciado.pdf
+docs/Guia Practica - Del commit a produccion (CI-CD seguro) 1.pdf
