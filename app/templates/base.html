@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block titulo %}PH Reportes{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilos.css') }}">
 </head>
 <body>
   <header>
@@ -16,7 +17,7 @@
         <a href="{{ url_for('reportes.lista') }}">Mis reportes</a>
       {% endif %}
       {# T-03 / T-09: cerrar sesión solo por POST con token CSRF. #}
-      <form method="post" action="{{ url_for('auth.logout') }}" style="display:inline">
+      <form method="post" action="{{ url_for('auth.logout') }}" class="en-linea">
         {{ logout_form.hidden_tag() }}
         {{ logout_form.enviar() }}
       </form>

@@ -50,7 +50,7 @@ def test_residente_a_no_comenta_en_el_reporte_de_b(app, residente, residente_b):
     )
     assert respuesta.status_code == 404
     with app.app_context():
-        assert db.session.execute(db.select(db.func.count(Comentario.id))).scalar_one() == 0
+        assert db.session.scalars(db.select(db.func.count(Comentario.id))).one() == 0
 
 
 def test_lista_del_residente_solo_muestra_los_suyos(app, residente, residente_b):
@@ -98,9 +98,9 @@ def test_residente_no_crea_ni_desactiva_usuarios(app, residente, residente_b):
     assert r_crear.status_code == 403
     assert r_desactivar.status_code == 403
     with app.app_context():
-        assert db.session.execute(
+        assert db.session.scalars(
             db.select(Usuario).filter_by(correo="intruso@example.com")
-        ).scalar_one_or_none() is None
+        ).one_or_none() is None
         assert db.session.get(Usuario, id_b).activo is True
 
 
@@ -157,9 +157,9 @@ def test_admin_puede_desactivar_a_otro_admin_si_queda_uno_activo(app, admin):
     r = client.post(f"/admin/usuarios/{id_admin2}/desactivar", data={"csrf_token": csrf_actual(client)})
     assert r.status_code == 302  # con otro admin activo, sí se permite
     with app.app_context():
-        activos = db.session.execute(
+        activos = db.session.scalars(
             db.select(db.func.count(Usuario.id)).filter_by(rol="admin", activo=True)
-        ).scalar_one()
+        ).one()
         assert activos == 1
 
 

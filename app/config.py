@@ -61,4 +61,7 @@ def cargar_configuracion() -> dict:
         "RATELIMIT_STORAGE_URI": "memory://",
         # T-27: si el almacenamiento del limitador falla, se rechaza la petición (no se ignora).
         "RATELIMIT_SWALLOW_ERRORS": False,
+        # T-21 (DoS): ninguna petición puede traer un cuerpo de más de 64 KB; Werkzeug corta
+        # con 413 antes de leer el formulario. El campo más largo (2000 caracteres) cabe de sobra.
+        "MAX_CONTENT_LENGTH": 64 * 1024,
     }

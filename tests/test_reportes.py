@@ -22,7 +22,7 @@ DATOS_REPORTE = {
 
 def _reportes_en_bd(app):
     with app.app_context():
-        return db.session.execute(db.select(Reporte)).scalars().all()
+        return db.session.scalars(db.select(Reporte)).all()
 
 
 # ------------------------------------------------------------ crear reporte
@@ -87,7 +87,7 @@ def test_residente_comenta_su_reporte_con_autor_de_la_sesion(app, residente, res
     )
     assert respuesta.status_code == 302
     with app.app_context():
-        (comentario,) = db.session.execute(db.select(Comentario)).scalars().all()
+        (comentario,) = db.session.scalars(db.select(Comentario)).all()
         assert comentario.usuario_id == id_de_usuario(app, CORREO_RESIDENTE)
     assert "¿Hay fecha para la visita?" in client.get(f"/reportes/{id_propio}").get_data(as_text=True)
 
@@ -100,7 +100,7 @@ def test_comentario_vacio_o_largo_rechazado(app, residente):
         r = client.post(f"/reportes/{id_propio}/comentarios", data={"texto": texto, "csrf_token": token})
         assert r.status_code == 400
     with app.app_context():
-        assert db.session.execute(db.select(db.func.count(Comentario.id))).scalar_one() == 0
+        assert db.session.scalars(db.select(db.func.count(Comentario.id))).one() == 0
 
 
 # ------------------------------------------------------------ listas y filtros
@@ -230,7 +230,7 @@ def test_admin_crea_usuario(app, admin):
     r = client.post("/admin/usuarios", data={**_datos_usuario(), "csrf_token": csrf_actual(client)})
     assert r.status_code == 302
     with app.app_context():
-        usuario = db.session.execute(db.select(Usuario).filter_by(correo="nuevo@example.com")).scalar_one()
+        usuario = db.session.scalars(db.select(Usuario).filter_by(correo="nuevo@example.com")).one()
         assert usuario.rol == "residente"
         assert usuario.password_hash.startswith("$argon2id$")
 
@@ -248,4 +248,4 @@ def test_crear_usuario_rechaza_rol_contrasena_corta_y_duplicado(app, admin):
     for datos in invalidos:
         assert client.post("/admin/usuarios", data={**datos, "csrf_token": token}).status_code == 400, datos
     with app.app_context():
-        assert db.session.execute(db.select(db.func.count(Usuario.id))).scalar_one() == 1
+        assert db.session.scalars(db.select(db.func.count(Usuario.id))).one() == 1

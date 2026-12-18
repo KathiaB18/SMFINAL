@@ -11,10 +11,10 @@
     <li>Creado (UTC): {{ reporte.creado_en.strftime('%Y-%m-%d %H:%M') }}</li>
   </ul>
   <h2>Descripción</h2>
-  <p style="white-space: pre-line">{{ reporte.descripcion }}</p>
+  <p class="texto-libre">{{ reporte.descripcion }}</p>
   {% if reporte.estado == 'cerrado' %}
     <h2>Solución</h2>
-    <p style="white-space: pre-line">{{ reporte.solucion }}</p>
+    <p class="texto-libre">{{ reporte.solucion }}</p>
   {% endif %}
 
   {# T-13: historial de cambios de estado, solo lectura (quién, de qué a qué y cuándo). #}
@@ -43,7 +43,7 @@
     <article>
       <p><strong>{{ comentario.usuario.nombre }}</strong> ({{ comentario.usuario.rol }}) ·
         {{ comentario.creado_en.strftime('%Y-%m-%d %H:%M') }} UTC</p>
-      <p style="white-space: pre-line">{{ comentario.texto }}</p>
+      <p class="texto-libre">{{ comentario.texto }}</p>
     </article>
   {% else %}
     <p>Sin comentarios.</p>

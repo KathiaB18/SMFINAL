@@ -26,15 +26,15 @@ def _cambiar_estado(client, reporte_id, estado, solucion=""):
 
 def _historial(app, reporte_id):
     with app.app_context():
-        filas = db.session.execute(
+        filas = db.session.scalars(
             db.select(HistorialEstado).filter_by(reporte_id=reporte_id).order_by(HistorialEstado.id)
-        ).scalars().all()
+        ).all()
         return [(f.usuario_id, f.estado_anterior, f.estado_nuevo, f.creado_en) for f in filas]
 
 
 def _total_historial(app):
     with app.app_context():
-        return db.session.execute(db.select(db.func.count(HistorialEstado.id))).scalar_one()
+        return db.session.scalars(db.select(db.func.count(HistorialEstado.id))).one()
 
 
 def test_cambio_de_estado_crea_fila_con_el_admin_correcto(app, admin, residente):
@@ -124,13 +124,13 @@ def test_historial_es_de_solo_insercion_en_el_orm(app, admin, residente):
     _cambiar_estado(cliente_con_sesion(app, admin), id_r, "en_proceso")
 
     with app.app_context():
-        fila = db.session.execute(db.select(HistorialEstado)).scalar_one()
+        fila = db.session.scalars(db.select(HistorialEstado)).one()
         fila.estado_nuevo = "cerrado"
         with pytest.raises(HistorialInmutable):
             db.session.commit()
         db.session.rollback()
 
-        fila = db.session.execute(db.select(HistorialEstado)).scalar_one()
+        fila = db.session.scalars(db.select(HistorialEstado)).one()
         db.session.delete(fila)
         with pytest.raises(HistorialInmutable):
             db.session.commit()

@@ -28,14 +28,21 @@ ETIQUETAS_CATEGORIA = {
 }
 ETIQUETAS_ESTADO = {"abierto": "Abierto", "en_proceso": "En proceso", "cerrado": "Cerrado"}
 
+# T-07: formato básico de correo (algo@dominio.tld, sin espacios). Se usa en el login y al
+# crear usuarios. Con Regexp se evita un paquete extra (el validador Email de WTForms lo exige).
+PATRON_CORREO = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+# T-07: listas blancas de caracteres para campos de formato conocido.
+PATRON_TELEFONO = r"^[0-9+()\- ]{7,30}$"
+PATRON_APARTAMENTO = r"^[A-Za-z0-9\- ]{1,20}$"
 
-def _recortar(valor):
+
+def recortar(valor):
     return valor.strip() if isinstance(valor, str) else valor
 
 
 class ReporteForm(FlaskForm):
     # T-08 / T-21: longitudes máximas iguales a las columnas del modelo.
-    titulo = StringField("Título", filters=[_recortar], validators=[DataRequired(), Length(5, 120)])
+    titulo = StringField("Título", filters=[recortar], validators=[DataRequired(), Length(5, 120)])
     # T-07: SelectField rechaza cualquier valor fuera de la lista cerrada.
     categoria = SelectField(
         "Categoría",
@@ -43,14 +50,14 @@ class ReporteForm(FlaskForm):
         validators=[DataRequired()],
     )
     descripcion = TextAreaField(
-        "Descripción", filters=[_recortar], validators=[DataRequired(), Length(10, 2000)]
+        "Descripción", filters=[recortar], validators=[DataRequired(), Length(10, 2000)]
     )
     enviar = SubmitField("Crear reporte")
 
 
 class ComentarioForm(FlaskForm):
     texto = TextAreaField(
-        "Comentario", filters=[_recortar], validators=[DataRequired(), Length(1, 1000)]
+        "Comentario", filters=[recortar], validators=[DataRequired(), Length(1, 1000)]
     )
     enviar = SubmitField("Comentar")
 
@@ -66,29 +73,40 @@ class CambioEstadoForm(FlaskForm):
     # Obligatoria solo al cerrar: se comprueba en la ruta.
     solucion = TextAreaField(
         "Solución (obligatoria al cerrar)",
-        filters=[_recortar],
+        filters=[recortar],
         validators=[Optional(), Length(max=2000)],
     )
     enviar = SubmitField("Cambiar estado")
 
 
 class UsuarioForm(FlaskForm):
-    # Formato básico con Regexp (el validador Email de WTForms exige un paquete extra).
     correo = EmailField(
         "Correo",
-        filters=[_recortar],
+        filters=[recortar],
         validators=[
             DataRequired(),
             Length(max=254),
-            Regexp(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", message="Correo no válido."),
+            Regexp(PATRON_CORREO, message="Correo no válido."),
         ],
     )
-    nombre = StringField("Nombre", filters=[_recortar], validators=[DataRequired(), Length(max=100)])
+    nombre = StringField("Nombre", filters=[recortar], validators=[DataRequired(), Length(max=100)])
     apartamento = StringField(
-        "Apartamento", filters=[_recortar], validators=[DataRequired(), Length(max=20)]
+        "Apartamento",
+        filters=[recortar],
+        validators=[
+            DataRequired(),
+            Length(max=20),
+            Regexp(PATRON_APARTAMENTO, message="Solo letras, números, espacios y guiones."),
+        ],
     )
     telefono = StringField(
-        "Teléfono (opcional)", filters=[_recortar], validators=[Optional(), Length(max=30)]
+        "Teléfono (opcional)",
+        filters=[recortar],
+        validators=[
+            Optional(),
+            Length(max=30),
+            Regexp(PATRON_TELEFONO, message="Solo dígitos, espacios, +, - y paréntesis (7 a 30)."),
+        ],
     )
     # T-25: el rol solo se asigna al crear y se valida contra la lista blanca ROLES.
     rol = SelectField("Rol", choices=[SelectChoice(r, r) for r in ROLES], validators=[DataRequired()])

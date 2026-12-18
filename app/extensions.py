@@ -1,7 +1,7 @@
 """Extensiones de Flask, creadas sin app y enlazadas en create_app()."""
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
-from flask_login import LoginManager
+from flask_login import LoginManager, current_user
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
 
@@ -24,3 +24,16 @@ csrf = CSRFProtect()
 # Pendiente para el check 6: detrás del proxy de Render, get_remote_address verá la IP del
 # proxy; hará falta ProxyFix (x_for=1) para limitar por la IP real del cliente.
 limiter = Limiter(get_remote_address, storage_uri="memory://")
+
+
+def clave_usuario() -> str:
+    """Clave de Flask-Limiter por USUARIO autenticado (T-21).
+
+    El límite de reportes y comentarios es por cuenta, no por IP: varios residentes detrás
+    de la misma red no se bloquean entre sí, y un residente no lo evade cambiando de IP.
+    El limitador corre en before_request, antes de la verificación de sesión; sin sesión se
+    usa la IP (esa petición termina igual redirigida a /login).
+    """
+    if current_user.is_authenticated:
+        return f"usuario:{current_user.id}"
+    return get_remote_address()
