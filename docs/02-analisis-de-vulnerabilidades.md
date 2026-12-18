@@ -39,7 +39,7 @@ El orden de corrección de la sección 4 es el orden de trabajo del check 3.
 - **¿Aplica?** **Sí.** Hay dos roles con permisos distintos (residente y administrador) y reportes que pertenecen a un residente. Es la categoría con más superficie en PH Reportes.
 - **Cómo podría explotarse:**
   - IDOR: la residente ficticia `residente1@example.com` abre `/reportes/14` (suyo) y cambia la URL a `/reportes/15`, `/reportes/16`… hasta ver reportes ajenos con nombre y apartamento del autor; también comenta en `/reportes/15/comentarios`.
-  - Falta de autorización por rol: con su sesión de residente envía `POST /admin/reportes/15/estado` con `estado=cerrado`, o abre `/admin/usuarios` y crea una cuenta con `rol=administrador`.
+  - Falta de autorización por rol: con su sesión de residente envía `POST /admin/reportes/15/estado` con `estado=cerrado`, o abre `/admin/usuarios` y crea una cuenta con `rol=admin`.
   - CSRF (CWE-352 está mapeado en A01 en 2025): el administrador, con la sesión abierta, visita una página maliciosa que envía un formulario oculto a `POST /admin/usuarios`.
   - **SSRF (CWE-918, dentro de A01 en 2025): no aplica.** La app no hace peticiones salientes con una URL que venga del usuario: no hay subida de archivos por URL, ni *webhooks*, ni vistas previas de enlaces (fuera de alcance en el check 1, sección 1.4). Las únicas peticiones salientes son del pipeline (Deploy Hook) y usan una URL fija guardada como secreto. Si en el futuro se añade una función así, la categoría pasa a aplicar.
 - **Control que lo previene:** consultas de residente siempre filtradas por dueño (`filter_by(id=id, usuario_id=current_user.id).first_or_404()` → 404); blueprint `admin` con `before_request` y decorador `@rol_requerido("admin")` → 403; rol leído de la base de datos en cada petición; `CSRFProtect` global de Flask-WTF y `SameSite=Lax`; pruebas automatizadas con dos residentes y un admin ficticios. Se implementa en el **check 3**.
@@ -95,7 +95,7 @@ El orden de corrección de la sección 4 es el orden de trabajo del check 3.
   - Fuerza bruta o *credential stuffing*: un script prueba miles de pares correo/contraseña filtrados de otros sitios contra `POST /login` del admin (H-03).
   - Enumeración de usuarios: `POST /login` responde «correo no registrado» para un correo y «contraseña incorrecta» para otro, o tarda más cuando el usuario existe; el atacante arma la lista de correos válidos de residentes y del admin (H-07).
   - Fijación de sesión o sesión que sigue válida tras el logout (T-03).
-- **Control que lo previene:** Argon2id y mínimo 12 caracteres; Flask-Limiter `"5 per minute"` por IP en `POST /login`; bloqueo temporal de 15 min tras 10 fallos (contador en la base de datos); mensaje único «Usuario o contraseña incorrectos» y verificación contra un hash ficticio; `session.clear()` antes de `login_user()` y logout por POST. **Check 3**, con la simulación de fuerza bruta del **check 7**.
+- **Control que lo previene:** Argon2id y mínimo 12 caracteres; Flask-Limiter `"5 per minute"` por IP en `POST /login`; bloqueo temporal de 15 min tras 10 fallos (contador en la base de datos); mensaje único «Correo o contraseña incorrectos.» y verificación contra un hash ficticio; `session.clear()` antes de `login_user()` y logout por POST. **Check 3**, con la simulación de fuerza bruta del **check 7**.
 - **Amenazas STRIDE:** T-01, T-02, T-03, T-17, T-23. **Hallazgos:** H-03, H-07.
 
 ### A08 Software or Data Integrity Failures
@@ -194,7 +194,7 @@ El orden de corrección de la sección 4 es el orden de trabajo del check 3.
 **Escenario de explotación**
 1. Un residente inicia sesión. El menú no muestra enlaces de administración, pero el residente ve en el HTML (o adivina) la ruta `/admin/usuarios`.
 2. Abre `/admin/usuarios`: la vista solo tiene `@login_required` y no comprueba el rol. Ve la lista de residentes con teléfono y correo.
-3. Envía el formulario `POST /admin/usuarios` con `rol=administrador` y crea una cuenta de administrador para sí mismo.
+3. Envía el formulario `POST /admin/usuarios` con `rol=admin` y crea una cuenta de administrador para sí mismo.
 4. Con esa cuenta cierra reportes ajenos con `POST /admin/reportes/<id>/estado` y desactiva a otros residentes.
 
 **Justificación de cada métrica**
@@ -249,7 +249,7 @@ El orden de corrección de la sección 4 es el orden de trabajo del check 3.
 
 **Escenario de explotación**
 1. El admin tiene la sesión abierta en PH Reportes y recibe un enlace «Cotización de pintura del edificio» a un sitio controlado por el atacante.
-2. La página contiene un formulario oculto que se envía solo: `POST https://<app>.onrender.com/admin/usuarios` con `correo=atacante@example.com`, `rol=administrador` y una contraseña elegida por el atacante.
+2. La página contiene un formulario oculto que se envía solo: `POST https://<app>.onrender.com/admin/usuarios` con `correo=atacante@example.com`, `rol=admin` y una contraseña elegida por el atacante.
 3. El navegador adjunta la cookie de sesión del admin; como la app no exige token CSRF, crea la cuenta.
 4. El atacante inicia sesión con su nueva cuenta de administrador. Variante: el formulario oculto apunta a `POST /admin/reportes/15/estado` con `estado=cerrado`.
 
@@ -352,7 +352,7 @@ El orden de corrección de la sección 4 es el orden de trabajo del check 3.
 
 **Impacto en activos:** A-02 Datos personales (el correo es dato personal y usuario de acceso), A-06 Cuenta de administrador (facilita H-03).
 
-**Mitigación:** mensaje único «Usuario o contraseña incorrectos» para usuario inexistente, contraseña errónea o cuenta desactivada; verificación contra un hash Argon2id ficticio cuando el usuario no existe, para igualar los tiempos; mismo código HTTP en todos los casos. **Check 3.**
+**Mitigación:** mensaje único «Correo o contraseña incorrectos.» para usuario inexistente, contraseña errónea o cuenta desactivada; verificación contra un hash Argon2id ficticio cuando el usuario no existe, para igualar los tiempos; mismo código HTTP en todos los casos. **Check 3.**
 
 #### H-08 — Errores con detalles internos (CWE-209)
 
@@ -475,7 +475,7 @@ Las tareas citadas son las de la sección 5 del documento del check 1 ([`01-mode
 | H-04 | T-09 | A-06, A-03, A-02 | [CSRF y límite de intentos] Activar `CSRFProtect` de Flask-WTF globalmente; ninguna acción que cambie estado por GET. · [Sesiones] Cookie `SameSite="Lax"`; logout real por POST. |
 | H-05 | T-08 | A-03, A-04, A-06, A-02 | [Validación de entradas] Mantener el autoescape de Jinja2 y no usar el filtro `safe` de Jinja2 ni `Markup()`. · Longitudes máximas por campo. · Cabecera `Content-Security-Policy` restrictiva y HSTS. |
 | H-06 | T-04, T-18 | A-04, A-06, A-12, A-13 (A-05, A-08) | [Sesiones] Leer `SECRET_KEY` solo de `os.environ` y abortar el arranque si falta. · [Errores y secretos] Toda la configuración sensible solo desde variables de entorno; `.env` en `.gitignore`. |
-| H-07 | T-17 | A-02, A-06 | [Autenticación] Mensaje único «Usuario o contraseña incorrectos». · Verificar contra un hash ficticio cuando el usuario no existe. |
+| H-07 | T-17 | A-02, A-06 | [Autenticación] Mensaje único «Correo o contraseña incorrectos.». · Verificar contra un hash ficticio cuando el usuario no existe. |
 | H-08 | T-17, T-19 | A-13, A-14, A-05 | [Errores y secretos] `DEBUG` apagado en producción y gunicorn como servidor. · Manejadores de error 404 y 500 con plantilla genérica, sin stack trace. |
 | H-09 | T-11, T-12 | A-12, A-13, A-08, A-07 | [Dependencias] Verificar en pypi.org cada paquete (autor, repositorio, actividad) antes de instalarlo y fijar versiones en `requirements.txt`. Tarea añadida a la sección 5 del check 1 a partir de este análisis. |
 | H-10 | T-13, T-15 | A-11, A-06, A-03 | [Logs] Logger `seguridad` con los eventos `login_ok`, `login_fallido`, `cuenta_bloqueada`, `logout`, `usuario_creado`, `usuario_desactivado`, `acceso_denegado`, `reporte_creado`, `comentario_creado`, `estado_cambiado`. · Logs con actor, objetivo, IP y fecha UTC, sin datos sensibles. · Tabla `historial_estado` solo de inserción. |
