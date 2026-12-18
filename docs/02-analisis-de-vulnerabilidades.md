@@ -108,8 +108,8 @@ El orden de corrección de la sección 4 es el orden de trabajo del check 3.
 ### A09 Security Logging and Alerting Failures
 
 - **¿Aplica?** **Sí.** El check 7 exige detectar un ataque de fuerza bruta en los logs; si los eventos no se registran, no hay detección ni evidencia contra el repudio.
-- **Cómo podría explotarse:** un atacante prueba 2 000 contraseñas contra el admin durante la noche; la app no registra `login_fallido` ni `cuenta_bloqueada`, así que nadie se entera. Al día siguiente, un administrador niega haber cerrado el reporte 15 y no hay `estado_cambiado` con su `usuario_id`. Variante opuesta: el log registra la contraseña escrita en el formulario o el correo del residente (A-11, C).
-- **Control que lo previene:** logger `seguridad` con los eventos del check 1 (`login_ok`, `login_fallido`, `cuenta_bloqueada`, `logout`, `usuario_creado`, `usuario_desactivado`, `acceso_denegado`, `reporte_creado`, `comentario_creado`, `estado_cambiado`), solo con IDs, IP y fecha UTC (**check 3**); tabla `historial_estado` solo de inserción (check 3); revisión de logs y simulación de incidente, correo de GitHub ante fallos del monitoreo (**check 7**). Límite aceptado: retención de 7 días en Render (R-03).
+- **Cómo podría explotarse:** un atacante prueba 2 000 contraseñas contra el admin durante la noche; la app no registra `login_fallido` ni `cuenta_bloqueada`, así que nadie se entera. Al día siguiente, un administrador niega haber cerrado el reporte 15 y no hay `cambio_estado` con su `usuario_id`. Variante opuesta: el log registra la contraseña escrita en el formulario o el correo del residente (A-11, C).
+- **Control que lo previene:** logger `seguridad` con los eventos del check 1 (`login_exitoso`, `login_fallido`, `cuenta_bloqueada`, `logout`, `usuario_creado`, `usuario_desactivado`, `acceso_denegado`, `reporte_creado`, `comentario_creado`, `cambio_estado`), solo con IDs, IP y fecha UTC (**check 3**); tabla `historial_estado` solo de inserción (check 3); revisión de logs y simulación de incidente, correo de GitHub ante fallos del monitoreo (**check 7**). Límite aceptado: retención de 7 días en Render (R-03).
 - **Amenazas STRIDE:** T-13, T-14, T-15, T-19. **Hallazgos:** H-10.
 
 ### A10 Mishandling of Exceptional Conditions
@@ -414,7 +414,7 @@ El orden de corrección de la sección 4 es el orden de trabajo del check 3.
 **Escenario de explotación**
 1. Un atacante sin cuenta lanza durante la noche 2 000 intentos contra `POST /login` del admin.
 2. La app solo registra las peticiones HTTP genéricas de gunicorn; no hay eventos `login_fallido` ni `cuenta_bloqueada` con el `usuario_id` objetivo.
-3. Nadie detecta el ataque. Si tiene éxito (H-03), tampoco queda rastro de qué hizo el atacante como admin: no hay `usuario_creado` ni `estado_cambiado`.
+3. Nadie detecta el ataque. Si tiene éxito (H-03), tampoco queda rastro de qué hizo el atacante como admin: no hay `usuario_creado` ni `cambio_estado`.
 4. Días después, un admin niega haber cerrado el reporte 15 y el equipo no puede probar lo contrario (repudio).
 
 **Justificación de cada métrica**
@@ -436,7 +436,7 @@ El orden de corrección de la sección 4 es el orden de trabajo del check 3.
 
 **Impacto en activos:** A-11 Logs de eventos de seguridad (D: no hay detección; I: no hay evidencia), A-06 Cuenta de administrador (un ataque contra ella pasa inadvertido), A-03 (no se prueba quién cambió un estado).
 
-**Mitigación:** logger `seguridad` del módulo `logging` a salida estándar con los eventos del check 1 (`login_ok`, `login_fallido`, `cuenta_bloqueada`, `logout`, `usuario_creado`, `usuario_desactivado`, `acceso_denegado`, `reporte_creado`, `comentario_creado`, `estado_cambiado`) con actor, objetivo, IP y fecha UTC, datos del usuario con `%r` y sin contraseñas, hashes, cookies ni datos personales; tabla `historial_estado` solo de inserción (**check 3**); revisión de logs en la simulación de incidente (**check 7**).
+**Mitigación:** logger `seguridad` del módulo `logging` a salida estándar con los eventos del check 1 (`login_exitoso`, `login_fallido`, `cuenta_bloqueada`, `logout`, `usuario_creado`, `usuario_desactivado`, `acceso_denegado`, `reporte_creado`, `comentario_creado`, `cambio_estado`) con actor, objetivo, IP y fecha UTC, datos del usuario con `%r` y sin contraseñas, hashes, cookies ni datos personales; tabla `historial_estado` solo de inserción (**check 3**); revisión de logs en la simulación de incidente (**check 7**).
 
 ---
 
@@ -478,7 +478,7 @@ Las tareas citadas son las de la sección 5 del documento del check 1 ([`01-mode
 | H-07 | T-17 | A-02, A-06 | [Autenticación] Mensaje único «Correo o contraseña incorrectos.». · Verificar contra un hash ficticio cuando el usuario no existe. |
 | H-08 | T-17, T-19 | A-13, A-14, A-05 | [Errores y secretos] `DEBUG` apagado en producción y gunicorn como servidor. · Manejadores de error 404 y 500 con plantilla genérica, sin stack trace. |
 | H-09 | T-11, T-12 | A-12, A-13, A-08, A-07 | [Dependencias] Verificar en pypi.org cada paquete (autor, repositorio, actividad) antes de instalarlo y fijar versiones en `requirements.txt`. Tarea añadida a la sección 5 del check 1 a partir de este análisis. |
-| H-10 | T-13, T-15 | A-11, A-06, A-03 | [Logs] Logger `seguridad` con los eventos `login_ok`, `login_fallido`, `cuenta_bloqueada`, `logout`, `usuario_creado`, `usuario_desactivado`, `acceso_denegado`, `reporte_creado`, `comentario_creado`, `estado_cambiado`. · Logs con actor, objetivo, IP y fecha UTC, sin datos sensibles. · Tabla `historial_estado` solo de inserción. |
+| H-10 | T-13, T-15 | A-11, A-06, A-03 | [Logs] Logger `seguridad` con los eventos `login_exitoso`, `login_fallido`, `cuenta_bloqueada`, `logout`, `usuario_creado`, `usuario_desactivado`, `acceso_denegado`, `reporte_creado`, `comentario_creado`, `cambio_estado`. · Logs con actor, objetivo, IP y fecha UTC, sin datos sensibles. · Tabla `historial_estado` solo de inserción. |
 
 ### Amenazas que faltaban en la matriz STRIDE
 
