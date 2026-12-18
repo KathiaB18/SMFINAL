@@ -255,18 +255,21 @@ Check donde se implementa: **3** = código de la app · **5** = pipeline · **6*
 | T-24 | E — Elevación de privilegios | Un residente accede a rutas `/admin/*` escribiendo la URL directamente (lista de usuarios, crear usuario, cambiar estado). | P3, TB4 | A-06, A-02 | Blueprint `admin` con `before_request` que exige sesión iniciada y `current_user.rol == "admin"` → 403 y evento `acceso_denegado` en el log; el rol se lee de la base de datos en cada petición, nunca de la cookie ni de un campo del formulario; menús de admin ocultos no cuentan como control. | 3 |
 | T-25 | E — Elevación de privilegios | Asignación masiva: un residente añade `rol=admin` a un formulario, o una cuenta desactivada sigue usando su sesión abierta. | P1, P2, P3 | A-06 | Ningún formulario de residente declara el campo `rol`; solo la ruta de admin para crear usuarios acepta `rol`, validado contra `{"residente", "administrador"}`; el `user_loader` de Flask-Login devuelve `None` si `usuario.activo` es `False`, lo que cierra la sesión en la siguiente petición. | 3 |
 | T-26 | E — Elevación de privilegios | El contenedor se ejecuta como `root`: una vulnerabilidad de ejecución de código en la app da control total del contenedor. | A-12, APP | A-12, A-08 | `Dockerfile` con usuario de sistema sin privilegios (`useradd --system --uid 10001 app` y `USER app`); imagen `slim` sin herramientas innecesarias; Trivy en el pipeline revisa la configuración y las vulnerabilidades de la imagen. | 5 |
+| T-27 | S — Suplantación | Fallo abierto: el contador de bloqueo del login está dentro de un `try/except` que ignora errores; cuando la base de datos tarda en despertar (plan gratuito), la excepción se traga y el login sigue sin contar fallos; o Flask-Limiter se configura para ignorar los errores de su almacenamiento y deja de limitar. Origen: check 2 (OWASP A10, CWE-636). | P1, F2, F6 | A-06 | Ante cualquier excepción en un control de seguridad, se niega la petición (fallo cerrado) y se registra el error; prohibido `except: pass` en autenticación y autorización; prueba que simula un error de base de datos en `/login` y espera un rechazo. | 3 |
+| T-28 | S — Suplantación | El límite `"5 per minute"` de Flask-Limiter usa almacenamiento en memoria (`memory://`) y gunicorn arranca varios *workers*: cada uno lleva su propio contador y el límite real es 5 × número de *workers*, lo que debilita la defensa contra la fuerza bruta (T-01). Origen: check 2. | P1, F1, F2 | A-06, A-01 | gunicorn con **1 worker** (`--workers 1`) en el plan gratuito de Render, para que haya un único contador; el bloqueo por cuenta usa el contador en la base de datos, que no depende del almacenamiento del limitador; la simulación del check 7 comprueba que el 429 llega al sexto intento. Mejora futura si se escala a varios *workers*: almacenamiento compartido en Redis para Flask-Limiter. | 3, 7 |
+| T-29 | E — Elevación de privilegios | Depurador interactivo de Werkzeug expuesto en producción por `FLASK_DEBUG=1` o por usar `flask run`: un atacante provoca un error y obtiene una consola Python en el servidor (ejecución remota de código). T-17 cubre la divulgación del *traceback*, pero no la ejecución de código. Origen: check 2 (OWASP A02, CWE-489). | P1, P2, P3, TB1 | A-14, A-08, A-05 | Imagen con `CMD` de gunicorn, nunca `flask run`; `FLASK_DEBUG` no definido en Render; la app se niega a arrancar si `app.debug` es `True` en producción; comprobación en el check 6 de que un error devuelve la página 500 genérica. | 3, 6 |
 
 ### 4.1 Conteo por categoría
 
 | Categoría | IDs | Total |
 |---|---|:---:|
-| S — Suplantación | T-01, T-02, T-03, T-04 | 4 |
+| S — Suplantación | T-01, T-02, T-03, T-04, T-27, T-28 | 6 |
 | T — Manipulación | T-05, T-06, T-07, T-08, T-09, T-10, T-11, T-12 | 8 |
 | R — Repudio | T-13, T-14, T-15 | 3 |
 | I — Divulgación de información | T-16, T-17, T-18, T-19, T-20 | 5 |
 | D — Denegación de servicio | T-21, T-22, T-23 | 3 |
-| E — Elevación de privilegios | T-24, T-25, T-26 | 3 |
-| **Total** | | **26** |
+| E — Elevación de privilegios | T-24, T-25, T-26, T-29 | 4 |
+| **Total** | | **29** |
 
 ### 4.2 Escenarios obligatorios cubiertos
 
@@ -293,6 +296,10 @@ Check donde se implementa: **3** = código de la app · **5** = pipeline · **6*
 ## 5. Lista de tareas para el check 3
 
 Generada a partir de las mitigaciones de la matriz con check 3. Cada tarea indica las amenazas que cierra.
+
+### Dependencias
+
+- [ ] Verificar en pypi.org cada paquete (autor, repositorio, actividad) **antes de instalarlo** y fijar versiones en `requirements.txt`; los agentes de IA pueden sugerir paquetes inexistentes (*slopsquatting*). (T-11; H-09 del check 2)
 
 ### Autenticación
 
@@ -333,6 +340,7 @@ Generada a partir de las mitigaciones de la matriz con check 3. Cada tarea indic
 
 - [ ] Activar `CSRFProtect` de Flask-WTF globalmente; ninguna acción que cambie estado por GET. (T-09)
 - [ ] Flask-Limiter: `"5 per minute"` por IP en POST `/login`. (T-01, T-23)
+- [ ] gunicorn con 1 worker (`--workers 1`) en el plan gratuito de Render, para que el contador en memoria de Flask-Limiter sea único. (T-28)
 - [ ] Flask-Limiter: `"10 per hour"` por usuario en crear reportes y `"30 per hour"` en comentarios. (T-21)
 - [ ] Límite global por IP (`"200 per hour"`) y paginación de 20 reportes por página. (T-21, T-22)
 
@@ -340,6 +348,8 @@ Generada a partir de las mitigaciones de la matriz con check 3. Cada tarea indic
 
 - [ ] `DEBUG` apagado en producción y gunicorn como servidor. (T-17)
 - [ ] Manejadores de error 404 y 500 con plantilla genérica, sin stack trace. (T-17)
+- [ ] Fallo cerrado en los controles de seguridad: ante cualquier excepción en autenticación, bloqueo de cuentas o autorización se niega la petición y se registra el error; prohibido `except: pass`; prueba que simula un error de base de datos en `/login` y espera un rechazo. (T-27)
+- [ ] Imagen con `CMD` de gunicorn (nunca `flask run`), sin `FLASK_DEBUG`, y la app se niega a arrancar si `app.debug` es `True` en producción, para que el depurador de Werkzeug nunca quede expuesto. (T-29)
 - [ ] Toda la configuración sensible (`SECRET_KEY`, `DATABASE_URL`) solo desde variables de entorno; `.env` en `.gitignore`. (T-04, T-18)
 
 ### Logs
